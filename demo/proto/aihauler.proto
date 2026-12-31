@@ -1,0 +1,170 @@
+syntax = "proto3";
+
+package tl.aihauler.v1;
+
+option csharp_namespace = "TL.AiHauler.Grpc.V1";
+
+// Production-grade gRPC contract mapping 1:1 to TL.Hauler.ITransPipe,
+// plus native batch enqueue and long-poll receive extensions.
+service TransPipeService {
+  // Single idempotent enqueue (ITransPipe.SendMessage)
+  rpc SendMessage(SendMessageRequest) returns (SendMessageResponse);
+
+  // Native atomic batch enqueue (eliminates N sequential RTTs in TL.PipeQueue SR.SendMsgs)
+  rpc SendMessagesBatch(SendMessagesBatchRequest) returns (SendMessagesBatchResponse);
+
+  // Long-poll time-due receive + visibility lease (ITransPipe.ReceiveMessages / ReceiveDeadMessages)
+  rpc ReceiveMessages(ReceiveMessagesRequest) returns (ReceiveMessagesResponse);
+
+  // CAS-fenced batch ACK delete (ITransPipe.DeleteMessages)
+  rpc DeleteMessages(DeleteMessagesRequest) returns (DeleteMessagesResponse);
+
+  // CAS-fenced NACK with exponential backoff / dead-letter transition (ITransPipe.ReconsumeMessage)
+  rpc ReconsumeMessage(ReconsumeMessageRequest) returns (ReconsumeMessageResponse);
+
+  // Half-transaction checkback stub creation (ITransPipe.CreateTransaction)
+  rpc CreateTransaction(CreateTransactionRequest) returns (CreateTransactionResponse);
+
+  // Long-poll timed-out transaction checkback receive (ITransPipe.ReceiveTimeoutTransactions)
+  rpc ReceiveTimeoutTransactions(ReceiveTimeoutTransactionsRequest) returns (ReceiveMessagesResponse);
+
+  // Batch delete transaction checkback stubs (ITransPipe.DeleteTransactions)
+  rpc DeleteTransactions(DeleteTransactionsRequest) returns (DeleteTransactionsResponse);
+
+  // Clear all queues for an appId (testing only, backed by AiDb delete_range_cf)
+  rpc Clear(ClearRequest) returns (ClearResponse);
+
+  // Runtime storage & queue telemetry (AiDb StorageMetrics + Group Commit + Tombstone GC)
+  rpc GetStats(GetStatsRequest) returns (GetStatsResponse);
+}
+
+enum MsgStatusProto {
+  MSG_STATUS_UNSPECIFIED = 0;
+  MSG_STATUS_NORMAL = 1;
+  MSG_STATUS_DEAD = 2;
+  MSG_STATUS_TRANS = 3;
+}
+
+message SendMessageRequest {
+  string to_app_id = 1;
+  string msg_key = 2;
+  bytes msg_data = 3;
+  int64 delay_ms = 4;
+  bytes trace_context = 5;
+}
+
+message SendMessageResponse {
+  bool created = 1;
+}
+
+message SendMessagesBatchRequest {
+  repeated SendMessageRequest messages = 1;
+}
+
+message SendMessagesBatchResponse {
+  repeated bool created = 1;
+}
+
+message ReceiveMessagesRequest {
+  string app_id = 1;
+  MsgStatusProto status = 2;
+  int32 max_count = 3;
+  int64 wait_timeout_ms = 4; // 0 = non-blocking poll; >0 = server-side event-driven long-poll
+}
+
+message ReceivedMessageProto {
+  string app_id = 1;
+  string msg_key = 2;
+  bytes msg_data = 3;
+  MsgStatusProto status = 4;
+  int32 delivery_count = 5;
+  int32 part_index = 6;
+  bytes trace_context = 7;
+}
+
+message ReceiveMessagesResponse {
+  repeated ReceivedMessageProto messages = 1;
+}
+
+message DeleteMessageItem {
+  string app_id = 1;
+  string msg_key = 2;
+  int32 delivery_count = 3;
+}
+
+message DeleteMessagesRequest {
+  repeated DeleteMessageItem items = 1;
+}
+
+message DeleteMessagesResponse {
+  // 1 = deleted, 0 = not found, -1 = delivery_count fenced (owned by newer consumer)
+  repeated int32 results = 1;
+}
+
+message ReconsumeMessageRequest {
+  string app_id = 1;
+  string msg_key = 2;
+  int32 delivery_count = 3;
+  MsgStatusProto status = 4;
+}
+
+message ReconsumeMessageResponse {
+  // 1 = rescheduled, 0 = not found, -1 = delivery_count fenced
+  int32 result = 1;
+  MsgStatusProto next_status = 2;
+  int64 next_ready_at_ms = 3;
+}
+
+message CreateTransactionRequest {
+  string app_id = 1;
+  string tx_id = 2;
+  bytes db_data = 3;
+  bytes trace_context = 4;
+}
+
+message CreateTransactionResponse {
+  string app_id = 1;
+  string tx_id = 2;
+  int32 part_index = 3;
+}
+
+message ReceiveTimeoutTransactionsRequest {
+  string app_id = 1;
+  int32 max_count = 2;
+  int64 wait_timeout_ms = 3;
+}
+
+message DeleteTransactionItem {
+  string app_id = 1;
+  string tx_id = 2;
+}
+
+message DeleteTransactionsRequest {
+  repeated DeleteTransactionItem items = 1;
+}
+
+message DeleteTransactionsResponse {
+  repeated int32 results = 1;
+}
+
+message ClearRequest {
+  string app_id = 1;
+}
+
+message ClearResponse {
+  bool ok = 1;
+}
+
+message GetStatsRequest {}
+
+message GetStatsResponse {
+  uint64 total_enqueued = 1;
+  uint64 total_received = 2;
+  uint64 total_deleted = 3;
+  uint64 total_reconsumed = 4;
+  uint64 total_dead_lettered = 5;
+  uint64 total_fenced_rejects = 6;
+  uint64 total_range_gc_runs = 7;
+  uint64 aidb_sst_bytes = 8;
+  uint64 aidb_memtable_bytes = 9;
+}

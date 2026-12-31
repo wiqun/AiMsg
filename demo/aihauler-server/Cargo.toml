@@ -1,0 +1,18 @@
+[package]
+name = "aihauler-server"
+version = "0.1.0"
+edition = "2024"
+description = "First-principles distributed transactional message queue demo built on wiqun/AiDb"
+
+[dependencies]
+aidb = { git = "https://github.com/wiqun/AiDb.git", rev = "a1561bb" }
+base64 = "0.22"
+bytes = "1"
+parking_lot = "0.12"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

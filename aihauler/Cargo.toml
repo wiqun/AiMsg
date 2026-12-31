@@ -1,0 +1,46 @@
+[package]
+name = "aihauler"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+description = "Distributed transactional message queue powered by wiqun/AiDb and Ready-Loop MultiRaft"
+license = "MIT OR Apache-2.0"
+
+[lib]
+name = "aihauler"
+path = "src/lib.rs"
+
+[[bin]]
+name = "aihauler"
+path = "src/main.rs"
+
+[dependencies]
+aidb = { git = "https://github.com/wiqun/AiDb.git", rev = "a1561bb" }
+arc-swap = "1"
+bytes = { version = "1", features = ["serde"] }
+crc32c = "0.6"
+parking_lot = "0.12"
+postcard = { version = "1", features = ["use-std"] }
+prost = "0.13"
+rustc-hash = "2"
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "sync", "time", "macros", "signal"] }
+tonic = "0.12"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[build-dependencies]
+tonic-build = "0.12"
+
+[dev-dependencies]
+hdrhistogram = "7"
+tempfile = "3"
+
+[lints.clippy]
+all = "warn"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
